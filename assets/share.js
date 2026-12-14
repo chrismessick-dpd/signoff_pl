@@ -32,6 +32,9 @@
     this.tools = opts.tools || [];          // config.tools: { id, name, dataRepo, prefix, previews, review }
     this.pl = opts.pl;                      // { dataRepo, prefix }
     this.peopleRepo = opts.peopleRepo;      // Signoff EE's data repo: the home of People & access
+    // elsewhere(tool, id): true for a design kept in a customer project repo (Loom's loom-project-*),
+    // whose people are the project's: sharing never moves it.
+    this.elsewhere = opts.elsewhere || function () { return false; };
     this.login = (opts.login || '').toLowerCase();
     this.account = new S.GitHubAccount(opts.token, opts.fetch);
     this.rosters = {};                      // 'owner/repo' -> normalized roster, read once per operation
@@ -286,7 +289,7 @@
     S.pl.liveNodes(doc).forEach(function (n) {
       if ((n.kind !== 'part' && !S.pl.isLinkedAssembly(n)) || !n.ref || !n.ref.tool || !n.ref.id) return;   // a Part's design, or an assembly's own
       var key = n.ref.tool + ':' + n.ref.id;
-      if (seen[key] || !self.toolDesc(n.ref.tool)) return;
+      if (seen[key] || !self.toolDesc(n.ref.tool) || self.elsewhere(n.ref.tool, n.ref.id)) return;
       seen[key] = 1;
       out.push({ tool: n.ref.tool, id: n.ref.id, name: (nameOf && nameOf(n.ref.tool, n.ref.id)) || n.name || n.ref.id });
     });

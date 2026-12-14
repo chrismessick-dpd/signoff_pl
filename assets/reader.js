@@ -265,11 +265,17 @@
             if (entry.id !== fileId) return;   // a file only counts for the project its name says
             var shared = sharedMaps[tool.id] && obj(sharedMaps[tool.id][fileId]);
             // A shared repo only counts for the projects the data repo's shared map puts there.
-            if (!isData && sharedMaps[tool.id] && (shared.deleted || str(shared.repo).toLowerCase() !== full.toLowerCase())) return;
+            // A customer project repo (Loom's loom-project-*) counts for whatever it holds: the shared map
+            // doesn't list them.
+            var isProject = !!tool.projectPrefix && repo.indexOf(tool.projectPrefix) === 0;
+            if (!isData && !isProject && sharedMaps[tool.id] && (shared.deleted || str(shared.repo).toLowerCase() !== full.toLowerCase())) return;
             index.files[full][e.path] = { sha: e.sha, entry: entry };
             var key = tool.id + ':' + entry.id, had = index.entries[key];
-            // The data repo is read first, so a shared repo's copy replaces its stale twin.
+            // The data repo is read first, so a shared repo's copy replaces its stale twin. Project repos are
+            // read last, so a harness moved into one replaces the copy its move left behind; in two
+            // projects (a move whose delete failed), the newer copy counts.
             if (had && repo === tool.dataRepo && had.repo !== full) return;
+            if (had && isProject && had.repo !== full && inProject(tool, had.repo) && str(had.summary && had.summary.at) > str(entry.summary && entry.summary.at)) return;
             index.entries[key] = Object.assign({ tool: tool.id, repo: full, path: e.path, sha: e.sha }, entry);
           }).catch(function (err) {
             index.errors.push({ tool: tool.id, repo: full, message: e.path + ': ' + err.message });
@@ -304,7 +310,10 @@
     }
 
     return Promise.all(this.tools.map(function (tool) {
-      return (tool.prefix ? self.account.listRepos(self.owner, tool.prefix) : Promise.resolve([])).then(function (names) {
+      var lists = [tool.prefix ? self.account.listRepos(self.owner, tool.prefix) : Promise.resolve([]),
+        tool.projectPrefix ? self.account.listRepos(self.owner, tool.projectPrefix) : Promise.resolve([])];
+      return Promise.all(lists).then(function (got) {
+        var names = got[0].concat(got[1]);
         var repos = [tool.dataRepo].concat(names.filter(function (n) { return n !== tool.dataRepo; }));
         return repos.reduce(function (chain, repo) { return chain.then(function () { return readRepo(tool, repo); }); }, Promise.resolve());
       }).catch(function (err) {
@@ -312,6 +321,11 @@
       });
     })).then(function () { return index; });
   };
+
+  // Whether 'owner/repo' is one of the tool's customer project repos (Loom's loom-project-*).
+  function inProject(tool, full) {
+    return !!(tool && tool.projectPrefix) && String(full || '').split('/').pop().indexOf(tool.projectPrefix) === 0;
+  }
 
   // Designs of one tool, for the link picker: newest first, archived last.
   function designs(index, toolId) {
@@ -328,5 +342,5 @@
   };
 
   S.PLReader = Reader;
-  S.plReader = { CACHE_V: CACHE_V, designs: designs, cleanSummary: cleanSummary, cleanIndex: cleanIndex, cleanPreview: cleanPreview };
+  S.plReader = { CACHE_V: CACHE_V, designs: designs, inProject: inProject, cleanSummary: cleanSummary, cleanIndex: cleanIndex, cleanPreview: cleanPreview };
 })(window.Signoff = window.Signoff || {});

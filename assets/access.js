@@ -106,6 +106,8 @@
       }
       function design(n, pid) {
         if (!n.ref || !n.ref.tool || !n.ref.id || !self.tools[n.ref.tool] || n.ref.tool === 'pl') return null;
+        // Kept in a customer project repo (Loom's loom-project-*): its people are the project's, not set here.
+        if (self.opts.elsewhere && self.opts.elsewhere(n.ref.tool, n.ref.id)) return null;
         var nm = nameOf(n.ref.tool, n.ref.id) || n.name || n.ref.id;
         self.item(n.ref.tool, n.ref.id, nm);
         var part = { id: pid, kind: 'part', tool: n.ref.tool, key: n.ref.tool + ':' + n.ref.id, name: n.name || nm, project: doc.id };

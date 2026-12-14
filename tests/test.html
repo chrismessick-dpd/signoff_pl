@@ -214,6 +214,23 @@ document.write('<script src="fake-hub.js?t=' + Date.now() + '"><\/script>');
   ok(lpv && lpv.hero === 'diagram' && lpv.repo === 'own/loom_data' && lpv.images.length === 1 && lpv.images[0].w === 1600 && !lpv.board, 'a harness’s stored drawing is its preview, with no board size');
   ok(lpv2 && lpv2.repo === 'own/review-loom-shared' && await (await new Signoff.PLReader({ owner: 'own', tools: tools, token: 'tok-own', fetch: lhub.fetchFor('tok-own') }).image(lpv2.repo, lpv2.images[0])).text() === 'PNG2',
     'a shared harness’s drawing comes from its own repo, not a copy left in loom_data');
+
+  // Loom's customer projects (loom/docs/projects.md): loom-project-* repos, read whatever the shared map says.
+  // h1 moved into one, its loom_data copy not yet deleted; h3 in two (a move whose delete failed): the newer counts.
+  var newer = function (id, name, at) { var d = JSON.parse(harnessFile(id, name, 'H-' + id, '')); d.summary.at = at; d.meta.project = 'Gizmo Works'; return M.stableStringify(d); };
+  lhub.makeRepo('own/loom-project-gizmo-works', { 'project.json': '{"name":"Gizmo Works"}', 'projects/h1.json': newer('h1', 'Sensor harness (moved)', '2026-12-14T10:00:00.000Z'),
+    'projects/h3.json': newer('h3', 'Pump lead (old)', '2026-12-14T09:00:00.000Z'), 'drawing/h1/preview/index.json': ldraw, 'drawing/h1/preview/diagram.png': 'PNG3' }, ['own']);
+  lhub.makeRepo('own/loom-project-widget-co', { 'projects/h3.json': newer('h3', 'Pump lead', '2026-12-14T11:00:00.000Z') }, ['own']);
+  var cix = await new Signoff.PLReader({ owner: 'own', tools: tools, token: 'tok-own', fetch: lhub.fetchFor('tok-own') }).refresh(null);
+  eq([cix.entries['loom:h1'].repo, cix.entries['loom:h1'].name, cix.entries['loom:h1'].preview && cix.entries['loom:h1'].preview.repo],
+    ['own/loom-project-gizmo-works', 'Sensor harness (moved)', 'own/loom-project-gizmo-works'], 'a harness in a customer project is read from it, over the copy its move left in loom_data');
+  eq([cix.entries['loom:h3'].repo, cix.entries['loom:h3'].name], ['own/loom-project-widget-co', 'Pump lead'], 'in two customer projects, the newer copy counts');
+  ok(cix.entries['loom:h2'].repo === 'own/review-loom-shared' && !cix.entries['loom:h9'], 'shared repos read as before');
+  ok(Signoff.plReader.inProject(tools.filter(function (t) { return t.id === 'loom'; })[0], 'own/loom-project-widget-co') && !Signoff.plReader.inProject(tools[0], 'own/loom-project-widget-co'), 'inProject knows Loom’s project repos only');
+  var csp = P.newProject({ name: 'Gizmo' }, 'ann'); node(csp, { name: 'Moved harness', source: 'loom', ref: { tool: 'loom', id: 'h1' } }); node(csp, { name: 'Shared harness', source: 'loom', ref: { tool: 'loom', id: 'h2' } });
+  var csh = new Signoff.PLSharer({ owner: 'own', token: 'tok-own', fetch: lhub.fetchFor('tok-own'), tools: tools, pl: { dataRepo: 'signoff_pl_data', prefix: 'review-pl-' },
+    elsewhere: function (tool, id) { var e = cix.entries[tool + ':' + id]; return !!e && Signoff.plReader.inProject(tools.filter(function (t) { return t.id === tool; })[0], e.repo); } });
+  eq(csh.items(csp).map(function (it) { return it.tool + ':' + it.id; }), ['pl:' + csp.id, 'loom:h2'], 'Share leaves a harness in a customer project alone');
   var hp = P.newProject({ name: 'Water Monitor' }, 'ann'), htop = node(hp, { kind: 'assembly', name: 'Top' });
   var hb = node(hp, { parent: htop.id, name: 'Main board', source: 'ee', ref: { tool: 'ee', id: 'p1' } });
   var hn = node(hp, { parent: htop.id, name: 'Old name', number: 'H-099', source: 'loom', ref: { tool: 'loom', id: 'h1' }, identAt: '2026-11-07T11:00:00.000Z' });

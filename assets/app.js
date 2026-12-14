@@ -106,7 +106,8 @@
   function homeOf(p) { return (p && (M.sharedRepo(roster, p.id) || homes[p.id])) || settings.owner + '/' + settings.dataRepo; }
   function sharer(token) {
     return new S.PLSharer({ owner: settings.owner, branch: settings.branch, token: token || getToken(), tools: C.tools, login: access.login,
-      pl: { dataRepo: settings.dataRepo, prefix: C.repos.prefix || 'review-pl-' }, peopleRepo: C.repos.peopleRepo });
+      pl: { dataRepo: settings.dataRepo, prefix: C.repos.prefix || 'review-pl-' }, peopleRepo: C.repos.peopleRepo,
+      elsewhere: inCustomerProject });
   }
   function denied() { var t = getToken(); return !!t && access.state === 'none' && access.tag === P.tokenTag(t) && access.repo === dataRepo(); }
 
@@ -3188,6 +3189,11 @@
       done: function () { var d = w.querySelector('[data-sheet="done"]'); if (d) d.disabled = false; }
     };
   }
+  // A design kept in a customer project repo (Loom's loom-project-*): Share and People & access leave it alone.
+  function inCustomerProject(tool, id) {
+    var e = index && index.entries && index.entries[tool + ':' + id];
+    return !!e && S.plReader.inProject(C.tools.filter(function (t) { return t.id === tool; })[0], e.repo);
+  }
   function designName(tool, id) { var e = index && index.entries && index.entries[tool + ':' + id]; return e ? e.name : ''; }
   function shareSheet(p) {
     if (!p || !isFte() || !getToken()) return;
@@ -3277,7 +3283,7 @@
       return S.plAccess.load(sharer());
     },
     docs: function () { return Object.keys(projects).map(function (k) { return projects[k]; }); },
-    get opts() { return { tools: C.tools, pl: { dataRepo: settings.dataRepo, prefix: C.repos.prefix || 'review-pl-' }, owner: settings.owner, nameOf: designName }; },
+    get opts() { return { tools: C.tools, pl: { dataRepo: settings.dataRepo, prefix: C.repos.prefix || 'review-pl-' }, owner: settings.owner, nameOf: designName, elsewhere: inCustomerProject }; },
     apply: function (acc, ops, log) {
       if (DEMO) {
         var sim = acc.simulate(ops);
