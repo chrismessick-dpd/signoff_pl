@@ -1,1 +1,1 @@
-window.SIGNOFF_VERSION = { hash: '1863643f3f3b', date: '2026-12-13' };
+window.SIGNOFF_VERSION = { hash: '8d1bc8cf908a', date: '2026-12-13' };
