@@ -343,6 +343,16 @@ document.write('<script src="fake-hub.js?t=' + Date.now() + '"><\/script>');
   var kept = Signoff.plReader.cleanIndex(JSON.parse(JSON.stringify(pix2)));
   ok(kept.entries['ee:p1'].preview.images.length === 2, 'a stored index keeps its previews');
   eq([pv.board, kept.entries['ee:p1'].preview.board], [[80, 50.5, 1.2], [80, 50.5, 1.2]], 'the board size Fabcheck stores with its pictures is read and kept');
+  // A notional picture Signoff EE sets before any run (EE docs/fabcheck-link.md, "Notional pictures"): same folder,
+  // tool signoff, notional, no runId or board size. The tile shows it like a render.
+  var nhub = new FakeHub();
+  nhub.makeRepo('own/ee_design_review_data', { 'projects/p1.json': file('p1', 'Main', summary(100, 50, { critical: 0, major: 0, minor: 0 })),
+    'fabcheck/p1/preview/index.json': JSON.stringify({ v: 1, tool: 'signoff', notional: true, at: '2026-12-19T10:00:00.000Z', by: 'ann', hero: 'board',
+      images: [{ key: 'board', file: 'board.webp', type: 'image/webp', w: 2048, h: 1764 }] }), 'fabcheck/p1/preview/board.webp': 'SKETCH' }, ['own']);
+  var nreader = new Signoff.PLReader({ owner: 'own', tools: tools, token: 'tok-own', fetch: nhub.fetchFor('tok-own') });
+  var npv = (await nreader.refresh(null)).entries['ee:p1'].preview;
+  ok(npv && npv.hero === 'board' && npv.images.length === 1 && npv.images[0].w === 2048 && !npv.runId && !npv.board, 'a notional board picture reads as the board’s preview, with no run and no size');
+  ok(await (await nreader.image(npv.repo, npv.images[0])).text() === 'SKETCH', '…and its image is fetched like a render’s');
   var forged = Signoff.plReader.cleanIndex({ entries: { 'ee:x': { tool: 'ee', id: 'x', preview: { images: [{ key: 'top', src: 'https://evil.example/a.svg' }, { key: 'b', src: 'javascript:alert(1)' }] } } } });
   ok(!forged.entries['ee:x'].preview, 'a stored preview can only point at the demo pictures');
   eq(Signoff.plReader.designs(ix6, 'ee').map(function (d) { return d.id; }).sort(), ['p1', 'p2'], 'designs() lists one tool’s projects');
