@@ -47,6 +47,7 @@ This repo is public: no client data, tokens, or commit messages naming clients.
 | `assets/demo.js`, `assets/demo-designs.js`, `tools/demo_designs.html` | The demo, built from the EE, ME, and FW demos' summaries |
 | `assets/demo-partcheck.js`, `assets/demo-partcheck/` | The demo ME reviews' Partcheck previews, made by `../partcheck/tools/pl_demo.html` |
 | `assets/vendor/*`, `assets/suite.css` | Copies from EE; never edit them |
+| `tools/signoff_pl.js`, `tools/signoff_pl_test.js` | The command line (2026-12-19): list, show, designs, create, add-assembly, link, claim, rename, and set, each write as a dry run then `--confirm <code>`, on PL's own code. See `docs/cli.md`. Run `node tools/signoff_pl_test.js` after changing it, `pl.js`, `reader.js`, or the vendored engine |
 
 Notes on behavior:
 - **Merging.** PL's merge is passed to the engine's `GitHubStore` as `cfg.merge`.

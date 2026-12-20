@@ -28,6 +28,9 @@ a design linked into a product is a "Part".
 
 ## Using it
 
+From a terminal, `node tools/signoff_pl.js` lists, creates, and edits PL projects (link reviews as Parts, add and rename assemblies, edit the details), each write after a dry run: see [docs/cli.md](docs/cli.md).
+
+
 Open `index.html` in a browser, from a clone or served with `python -m http.server`. It shares
 the GitHub token (`signoff.token`) and the light/dark theme with the other Signoff tools on the
 same origin, so signing in once covers them all. The token must reach:
