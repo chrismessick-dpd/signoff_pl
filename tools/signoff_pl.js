@@ -14,6 +14,8 @@
      node tools/signoff_pl.js add-assembly <project> <name> [--into <assembly>]
      node tools/signoff_pl.js link <project> <tool:id>... [--into <assembly>]   (or tool:id@assembly)
      node tools/signoff_pl.js claim <project>        link each waiting Part to the review started from it
+     node tools/signoff_pl.js move <project> <node>... --into <assembly>
+     node tools/signoff_pl.js apply <project> <steps.json>   several edits as one write (docs/cli.md)
      node tools/signoff_pl.js rename <project> <node> <new name>
      node tools/signoff_pl.js set <project> <name|client|number|client-project|phase|description> <value> [<field> <value>]... [--claim]
      node tools/signoff_pl.js skill                  how an assistant should use it (printed)
@@ -62,6 +64,8 @@ const USAGE = [
   '  node tools/signoff_pl.js add-assembly <project> <name> [--into <assembly>]',
   '  node tools/signoff_pl.js link <project> <tool:id[@assembly]>... [--into <assembly>]',
   '  node tools/signoff_pl.js claim <project>',
+  '  node tools/signoff_pl.js move <project> <node>... --into <assembly>',
+  '  node tools/signoff_pl.js apply <project> <steps.json>',
   '  node tools/signoff_pl.js rename <project> <node> <new name>',
   '  node tools/signoff_pl.js set <project> <name|client|number|client-project|phase|description> <value> [<field> <value>]... [--claim]',
   '  node tools/signoff_pl.js skill',
@@ -334,7 +338,7 @@ const PL_META = [['name', 'name'], ['client', 'client'], ['number', 'number'], [
 // others: every PL project's document, to find Parts waiting elsewhere. Returns the changes for the
 // report, the node ids written, and whether meta was.
 function applyOps(ctx, doc, ops, user, newId, index, others) {
-  const { P, C, M } = ctx.eng, changes = { assemblies: [], parts: [], claimed: [], renamed: [], meta: [] }, touched = new Set();
+  const { P, C, M } = ctx.eng, changes = { assemblies: [], parts: [], claimed: [], renamed: [], moved: [], meta: [] }, touched = new Set();
   let metaTouched = false;
   // A waiting (planned) Part takes the review that was started from it, as the browser's claimAll does.
   const claim = (id, d) => {
@@ -344,6 +348,7 @@ function applyOps(ctx, doc, ops, user, newId, index, others) {
     changes.claimed.push({ id, name: n.name, ref: d.tool + ':' + d.id, review: d.name || d.id });
   };
   const intoOf = (q) => {
+    if (q === '/') return '';   // the top level itself
     if (q == null || q === '') return P.topAssembly(P.tree(doc));
     const n = pickNode(P, doc, q, true);
     if (n.kind !== 'assembly') throw new CliError('“' + n.name + '” is a Part, not an assembly: Parts go inside assemblies.', 2);
@@ -359,7 +364,7 @@ function applyOps(ctx, doc, ops, user, newId, index, others) {
       if (sibs.some((id) => t.nodes[id].kind === 'assembly' && norm(t.nodes[id].name).toLowerCase() === name.toLowerCase())) {
         throw new CliError('“' + where(parent) + '” already has an assembly “' + name + '”.', 2);
       }
-      const n = P.newNode(doc, { id: newId(C.ids.node || 'n'), kind: 'assembly', name, parent }, user);
+      const n = P.newNode(doc, { id: newId(C.ids.node || 'n'), kind: 'assembly', name, number: norm(o.number), parent }, user);
       doc.nodes[n.id] = n; touched.add(n.id);
       changes.assemblies.push({ id: n.id, name, in: where(parent) });
     } else if (o.op === 'link') {
@@ -409,6 +414,14 @@ function applyOps(ctx, doc, ops, user, newId, index, others) {
       doc.meta = M.stamp(Object.assign({}, doc.meta, { [f]: to }), user);
       metaTouched = true;
       changes.meta.push({ key: o.key, field: f, from, to });
+    } else if (o.op === 'move') {
+      const n = pickNode(P, doc, o.node, false), parent = intoOf(o.into || '');
+      if ((n.parent || '') === parent) throw new CliError('“' + n.name + '” is already in ' + where(parent) + '.', 2);
+      if (!P.canMove(P.tree(doc), n.id, parent)) throw new CliError('“' + n.name + '” can’t go inside itself.', 2);
+      // As the browser's move: the new parent, and the last place among its children.
+      doc.nodes[n.id] = M.stamp(Object.assign({}, n, { parent, order: P.nextOrder(doc, parent) }), user);
+      touched.add(n.id);
+      changes.moved.push({ id: n.id, name: n.name, from: where(n.parent || ''), to: where(parent) });
     } else if (o.op === 'rename') {
       const name = norm(o.name);
       if (!name) throw new CliError('The new name can’t be empty.', 2);
@@ -537,6 +550,7 @@ function planLines(ctx, p, argv) {
     (x.project ? ' (project ' + x.project + ')' : '') + (x.archived ? ' (archived)' : '') + ' (' + x.id + ') in ' + x.in).join('; '));
   if (c.meta.length) L.push('  Project details changed (' + c.meta.length + '): ' + c.meta.map((x) => x.key + ' “' + x.from + '” → “' + x.to + '”').join('; '));
   if (c.claimed.length) L.push('  Waiting Parts linked to the review started from them (' + c.claimed.length + '): ' + c.claimed.map((x) => x.name + ' (' + x.id + ') → ' + x.ref + (x.review !== x.name ? ' (' + x.review + ')' : '')).join('; '));
+  if (c.moved.length) L.push('  Moved (' + c.moved.length + '): ' + c.moved.map((x) => x.name + ' (' + x.id + ') from ' + x.from + ' to ' + x.to).join('; '));
   if (c.renamed.length) L.push('  Renamed (' + c.renamed.length + '): ' + c.renamed.map((x) => x.kind + ' “' + x.from + '” → “' + x.to + '” (' + x.id + ')').join('; '));
   L.push(p.created ? '  Nothing else in ' + p.repo + ' changes: this is one new file.' : '  Everything else in the file stays exactly as it is on GitHub.');
   if (!ctx.opts.confirm) {
@@ -553,18 +567,19 @@ function commitMessage(ctx, p) {
   if (c.assemblies.length) parts.push(plural(c.assemblies.length, 'assembly', 'assemblies') + ' added');
   if (c.parts.length) parts.push(plural(c.parts.length, 'Part') + ' linked');
   if (c.renamed.length) parts.push(plural(c.renamed.length, 'node') + ' renamed');
+  if (c.moved.length) parts.push(plural(c.moved.length, 'node') + ' moved');
   if (c.claimed.length) parts.push(plural(c.claimed.length, 'waiting Part') + ' linked');
   if (c.meta.length) parts.push(joinAnd(c.meta.map((x) => x.key)) + ' changed');
   return ctx.eng.C.product + ' (command line): ' + p.doc.meta.name + ': ' + joinAnd(parts) + '\n\nWritten by ' + p.user + ' with tools/signoff_pl.js.';
 }
 
-async function runWrite(ctx, argv, cmd, target, ops, fields) {
+async function runWrite(ctx, argv, cmd, target, ops, fields, shownArgv) {
   if (!ctx.opts['dry-run'] && !ctx.opts.confirm) throw new CliError('Run it with --dry-run first: that shows the change and gives the code that --confirm <code> needs.', 2);
   const p = await planWrite(ctx, cmd, target, ops, fields);
   const summary = { project: p.doc.id, name: p.doc.meta.name, repo: p.repo, path: p.path, created: p.created, changes: p.changes };
   if (ctx.opts['dry-run']) {
     if (ctx.opts.json) return out(ctx, Object.assign({ written: false, code: p.code }, summary));
-    return out(ctx, planLines(ctx, p, argv).join('\n'));
+    return out(ctx, planLines(ctx, p, shownArgv || argv).join('\n'));
   }
   if (String(ctx.opts.confirm) !== p.code) {
     throw new CliError('That code is for another change: the command, the project on GitHub, or a review it links changed since that dry run. Nothing was written. Run the dry run again.', 2);
@@ -702,6 +717,35 @@ async function cmdRename(ctx, args) {
   return runWrite(ctx, ctx.argv, 'rename', args[0], [{ op: 'rename', node: args[1], name: args[2] }]);
 }
 
+async function cmdMove(ctx, args) {
+  if (args.length < 2 || !ctx.opts.into) throw new CliError('`move <project> <node>... --into <assembly>` (`--into /` for the top level)', 2);
+  return runWrite(ctx, ctx.argv, 'move', args[0], args.slice(1).map((n) => ({ op: 'move', node: n, into: ctx.opts.into })));
+}
+
+// apply <project> <steps.json>: several edits as one write, so one dry run to approve. The file is a
+// JSON array of steps, done in order: { "op": "assembly", "name", "into"?, "number"? }, { "op": "move",
+// "node", "into" }, { "op": "rename", "node", "name" }, { "op": "link", "ref": "ee:<id>", "into"? },
+// { "op": "claim" }, { "op": "set", "field", "value" }. A step can name an assembly an earlier one made.
+async function cmdApply(ctx, args) {
+  if (args.length !== 2) throw new CliError('`apply <project> <steps.json>`', 2);
+  let steps;
+  try { steps = JSON.parse(fs.readFileSync(path.resolve(ctx.io.cwd, args[1]), 'utf8')); } catch (e) { throw new CliError('Can’t read ' + args[1] + ': ' + e.message, 2); }
+  if (!Array.isArray(steps) || !steps.length) throw new CliError(args[1] + ' must be a JSON array of steps.', 2);
+  const str = (v) => v == null ? '' : String(v);
+  const ops = steps.map((x, i) => {
+    const o = x && typeof x === 'object' ? x : {};
+    if (o.op === 'assembly') return { op: 'assembly', name: str(o.name), into: str(o.into), number: str(o.number) };
+    if (o.op === 'move') return { op: 'move', node: str(o.node), into: str(o.into) };
+    if (o.op === 'rename') return { op: 'rename', node: str(o.node), name: str(o.name) };
+    if (o.op === 'link') return parseLink(str(o.ref), str(o.into));
+    if (o.op === 'claim') return { op: 'claim' };
+    if (o.op === 'set') return { op: 'meta', key: str(o.field).toLowerCase(), value: str(o.value) };
+    throw new CliError('Step ' + (i + 1) + ' in ' + args[1] + ': “op” is one of assembly, move, rename, link, claim, or set.', 2);
+  });
+  // The code covers the steps themselves, not the file's name.
+  return runWrite(ctx, ['apply', args[0], JSON.stringify(ops)], 'apply', args[0], ops, null, ctx.argv);
+}
+
 async function cmdClaim(ctx, args) {
   if (args.length !== 1) throw new CliError('`claim <project>`', 2);
   return runWrite(ctx, ctx.argv, 'claim', args[0], [{ op: 'claim' }]);
@@ -735,6 +779,8 @@ function skillText(ctx) {
     '| `create <name> [--client C] [--number N] [--client-project P] [--phase EVT] [--description D] [--assembly A]... [--link ee:<id>[@A]]...` | A new project: a top assembly named for the product, the assemblies asked for inside it, and Parts linked to reviews |',
     '| `add-assembly <project> <name> [--into <assembly>]` | An assembly, inside the top one unless `--into` says where |',
     '| `link <project> <tool:id[@assembly]>... [--into <assembly>]` | Parts linked to existing reviews, named and numbered from them |',
+    '| `move <project> <node>... --into <assembly>` | Moves assemblies or Parts into an assembly (`--into /` for the top level) |',
+    '| `apply <project> <steps.json>` | Several edits as one write and one dry run: a JSON array of steps (`assembly`, `move`, `rename`, `link`, `claim`, `set`; see docs/cli.md). Use it to restructure a product in one approval |',
     '| `claim <project>` | Links each waiting (planned) Part to the review that was started from it, as the browser does at each sync |',
     '| `rename <project> <node> <new name>` | Renames an assembly or Part (by node id, or its current name) |',
     '| `set <project> <name\\|client\\|number\\|client-project\\|phase\\|description> <value> [<field> <value>]... [--claim]` | Edits the project\'s details; `--claim` also links its waiting Parts, in the same write |',
@@ -771,7 +817,7 @@ function parseArgs(argv) {
   return { cmd: args.shift(), args, opts };
 }
 
-const COMMANDS = { whoami: cmdWhoami, list: cmdList, show: cmdShow, designs: cmdDesigns, create: cmdCreate, 'add-assembly': cmdAddAssembly, link: cmdLink, claim: cmdClaim, rename: cmdRename, set: cmdSet, skill: cmdSkill };
+const COMMANDS = { whoami: cmdWhoami, list: cmdList, show: cmdShow, designs: cmdDesigns, create: cmdCreate, 'add-assembly': cmdAddAssembly, move: cmdMove, apply: cmdApply, link: cmdLink, claim: cmdClaim, rename: cmdRename, set: cmdSet, skill: cmdSkill };
 
 // io: { env, cwd, home, out(text), err(text), fetch, gh: false to skip `gh auth token` } (tests pass their own).
 async function run(argv, io) {

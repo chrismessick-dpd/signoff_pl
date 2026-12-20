@@ -21,6 +21,8 @@ the browser's sync would write. Like the rest of PL it loads nothing from siblin
 | `link <project> <tool:id[@assembly]>... [--into <assembly>]` | Parts linked to existing reviews |
 | `claim <project>` | Links each waiting Part to the review started from it |
 | `rename <project> <node> <new name>` | Renames an assembly or Part |
+| `move <project> <node>... --into <assembly>` | Moves assemblies or Parts into an assembly, last among its children (`--into /` for the top level) |
+| `apply <project> <steps.json>` | Several edits as one write, so one dry run to approve (below) |
 | `set <project> <field> <value> [<field> <value>]... [--claim]` | Edits the project's details: `name`, `client`, `number`, `client-project`, `phase`, or `description`. `--claim` also does `claim` in the same write |
 | `skill` | Prints a short guide for an assistant |
 
@@ -64,6 +66,28 @@ approve it.
 - **Node edits** are stamped (`model.stamp`). Unlike the browser's `touch`, they leave `meta`'s stamp
   alone, so a node edit can never undo a change to the details.
 
+## Several edits at once: `apply`
+
+`apply <project> <steps.json>` reads a JSON array of steps and does them in order, as one write with one
+dry run and one code. Use it to restructure a product in a single approval. The code covers the steps
+themselves, so an edit to the file after the dry run makes it stale.
+
+| Step | Does |
+| --- | --- |
+| `{ "op": "assembly", "name": "Electronics", "into": "Smart Thermostat", "number": "…" }` | `add-assembly` |
+| `{ "op": "move", "node": "<node id or name>", "into": "Electronics" }` | `move` |
+| `{ "op": "rename", "node": "<node id or name>", "name": "New name" }` | `rename` |
+| `{ "op": "link", "ref": "ee:<id>", "into": "Electronics" }` | `link` |
+| `{ "op": "claim" }` | `claim` |
+| `{ "op": "set", "field": "phase", "value": "DVT" }` | `set` |
+
+Where a step names a place (`into`):
+- left out or `""` means the product's top assembly, or the top level when there is none;
+- `"/"` means the top level itself;
+- anything else is an assembly's name or node id. It can be one an earlier step made.
+
+A move goes last among its new siblings, as in the browser, and a node can't move inside itself.
+
 ## Linking reviews
 
 - A Part is linked as the browser's `designPart` makes one:
@@ -96,7 +120,7 @@ GitHub name.
 
 ## Tests
 
-`node tools/signoff_pl_test.js` runs 24 tests against `tests/fake-hub.js` with made-up projects and
+`node tools/signoff_pl_test.js` runs 26 tests against `tests/fake-hub.js` with made-up projects and
 reviews. They cover:
 - the token's order;
 - `list`, `show`, and `designs`;
@@ -104,7 +128,8 @@ reviews. They cover:
 - `link`, with an unknown key carried along and every other node unchanged, and what it refuses;
 - waiting Parts and `claim`;
 - `set`, field by field, and with `--claim`;
-- `add-assembly` and `rename`;
+- `add-assembly`, `rename`, `move`, and `apply`;
+- throttled, retried requests;
 - a shared project written in its own repo;
 - a race with another commit;
 - a file Signoff didn't write;

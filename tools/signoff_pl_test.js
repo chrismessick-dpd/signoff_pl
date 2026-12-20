@@ -393,6 +393,43 @@ test('skill prints the guide', async () => {
   ok(/--dry-run/.test(r.out) && r.out.indexOf(cli.PL_ROOT.replace(/\\/g, '/') + '/tools/signoff_pl.js') >= 0, r.out);
 });
 
+test('apply: assemblies, moves, and a rename as one write; an edit to the file makes the code stale', async () => {
+  const h = hub();
+  const file = path.join(TMP, 'steps.json');
+  const steps = [
+    { op: 'assembly', name: 'Gadget', number: 'G-1', into: '/' },
+    { op: 'assembly', name: 'Boards', into: 'Gadget' },
+    { op: 'move', node: 'nwtop', into: 'Boards' },
+    { op: 'move', node: 'Gadget Firmware', into: 'Gadget' },
+    { op: 'rename', node: 'nwee', name: 'Gadget Main Board' }
+  ];
+  fs.writeFileSync(file, JSON.stringify(steps));
+  const d = await sh(['apply', waiting.id, file, '--dry-run'], { hub: h });
+  eq(d.code, 0, d.err);
+  ok(/Assemblies added \(2\): Gadget \(n\w+\) in the top level; Boards \(n\w+\) in Gadget/.test(d.out), d.out);
+  ok(/Moved \(2\): Waiting Gadget \(nwtop\) from the top level to Boards; Gadget Firmware \(nwfw\) from Waiting Gadget to Gadget/.test(d.out), d.out);
+  ok(/Renamed \(1\): part “Gadget Board” → “Gadget Main Board” \(nwee\)/.test(d.out), d.out);
+  fs.writeFileSync(file, JSON.stringify(steps.slice(0, 4)));
+  eq((await sh(confirmArgs(d), { hub: h })).code, 2, 'a changed file');
+  fs.writeFileSync(file, JSON.stringify(steps));
+  const r = await sh(confirmArgs(d), { hub: h });
+  eq(r.code, 0, r.err);
+  const after = JSON.parse(h.files(PLDATA)['projects/' + waiting.id + '.json']), t = P.tree(after);
+  const g = P.topAssembly(t);
+  eq([t.nodes[g].name, t.nodes[g].number], ['Gadget', 'G-1']);
+  const boards = t.children[g].find((id) => t.nodes[id].name === 'Boards');
+  eq([after.nodes.nwtop.parent, after.nodes.nwfw.parent, after.nodes.nwee.parent, after.nodes.nwee.name], [boards, g, 'nwtop', 'Gadget Main Board']);
+  eq(M.stableStringify(after.meta), M.stableStringify(waiting.meta), 'meta untouched');
+  for (const [st, why] of [[[{ op: 'move', node: 'nwtop', into: 'nwee' }], /is a Part/], [[{ op: 'move', node: 'Boards', into: 'nwtop' }], /inside itself/], [[{ op: 'nope' }], /“op” is one of/]]) {
+    fs.writeFileSync(file, JSON.stringify(st));
+    const x = await sh(['apply', waiting.id, file, '--dry-run'], { hub: h });
+    eq(x.code, 2, JSON.stringify(st));
+    ok(why.test(x.err), x.err);
+  }
+  const m = await sh(['move', waiting.id, 'Gadget Firmware', '--into', 'Boards', '--dry-run'], { hub: h });
+  ok(/Moved \(1\): Gadget Firmware \(nwfw\) from Gadget to Boards/.test(m.out), m.out + m.err);
+});
+
 test('requests: a few at a time, and a rate-limited reply waits and tries again', async () => {
   let live = 0, peak = 0, calls = 0;
   const slept = [];
